@@ -11,6 +11,10 @@ import { PLUGINS_DIR } from './discovery.js';
 import type { LockEntry } from './plugin.js';
 import * as pluginModule from './plugin.js';
 
+// Windows cannot create 'dir' symlinks without Developer Mode/admin, so tests
+// must use junctions there, matching the production code path.
+const DIR_LINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
+
 const { mockExecFileSync, mockExecSync } = vi.hoisted(() => ({
   mockExecFileSync: vi.fn(),
   mockExecSync: vi.fn(),
@@ -477,7 +481,7 @@ describe('listPlugins', () => {
     fs.writeFileSync(path.join(localTarget, 'hello.js'), 'cli({ site: "test", name: "hello", access: "read" })');
     try { fs.unlinkSync(linkPath); } catch {}
     try { fs.rmSync(linkPath, { recursive: true, force: true }); } catch {}
-    fs.symlinkSync(localTarget, linkPath, 'dir');
+    fs.symlinkSync(localTarget, linkPath, DIR_LINK_TYPE);
 
     const lock = _readLockFile();
     lock['__test-list-plugin__'] = {
@@ -545,7 +549,7 @@ describe('updatePlugin', () => {
 
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
     fs.writeFileSync(path.join(localTarget, 'hello.js'), 'cli({ site: "test", name: "hello", access: "read" })');
-    fs.symlinkSync(localTarget, linkPath, 'dir');
+    fs.symlinkSync(localTarget, linkPath, DIR_LINK_TYPE);
 
     const lock = _readLockFile();
     lock['__test-local-update__'] = {
@@ -821,7 +825,7 @@ describe('isSymlinkSync', () => {
     const target = path.join(tmpDir, 'target');
     const link = path.join(tmpDir, 'link');
     fs.mkdirSync(target);
-    fs.symlinkSync(target, link, 'dir');
+    fs.symlinkSync(target, link, DIR_LINK_TYPE);
     expect(_isSymlinkSync(link)).toBe(true);
   });
 
@@ -845,7 +849,7 @@ describe('monorepo uninstall with symlink', () => {
     fs.writeFileSync(path.join(subDir, 'cmd.js'), 'cli({ site: "test", name: "cmd", access: "read" })');
 
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    fs.symlinkSync(subDir, pluginDir, 'dir');
+    fs.symlinkSync(subDir, pluginDir, DIR_LINK_TYPE);
 
     const lock = _readLockFile();
     lock['__test-mono-sub__'] = {
@@ -915,7 +919,7 @@ describe('listPlugins with monorepo metadata', () => {
 
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
     try { fs.unlinkSync(testLink); } catch {}
-    fs.symlinkSync(testSymlinkTarget, testLink, 'dir');
+    fs.symlinkSync(testSymlinkTarget, testLink, DIR_LINK_TYPE);
 
     const lock = _readLockFile();
     lock['__test-mono-list__'] = {
@@ -1276,7 +1280,7 @@ describe('updatePlugin transactional staging', () => {
     fs.mkdirSync(subDir, { recursive: true });
     fs.writeFileSync(path.join(subDir, 'old.js'), 'cli({ site: "old", name: "old", access: "read" })');
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    fs.symlinkSync(subDir, monorepoLink, 'dir');
+    fs.symlinkSync(subDir, monorepoLink, DIR_LINK_TYPE);
 
     const lock = _readLockFile();
     lock[monorepoPluginName] = {
@@ -1329,7 +1333,7 @@ describe('updatePlugin transactional staging', () => {
     fs.mkdirSync(oldSubDir, { recursive: true });
     fs.writeFileSync(path.join(oldSubDir, 'old.js'), 'cli({ site: "old", name: "old", access: "read" })');
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    fs.symlinkSync(oldSubDir, monorepoLink, 'dir');
+    fs.symlinkSync(oldSubDir, monorepoLink, DIR_LINK_TYPE);
 
     const lock = _readLockFile();
     lock[monorepoPluginName] = {
@@ -1378,7 +1382,7 @@ describe('updatePlugin transactional staging', () => {
     fs.mkdirSync(oldSubDir, { recursive: true });
     fs.writeFileSync(path.join(oldSubDir, 'old.js'), 'cli({ site: "old", name: "old", access: "read" })');
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    fs.symlinkSync(oldSubDir, monorepoLink, 'dir');
+    fs.symlinkSync(oldSubDir, monorepoLink, DIR_LINK_TYPE);
 
     const lock = _readLockFile();
     lock[monorepoPluginName] = {

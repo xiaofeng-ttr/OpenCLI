@@ -50,7 +50,7 @@ describe('pixiv novel-download', () => {
     const actual = path.join(tempRoot, 'actual');
     const linked = path.join(tempRoot, 'linked');
     fs.mkdirSync(actual);
-    fs.symlinkSync(actual, linked, 'dir');
+    fs.symlinkSync(actual, linked, process.platform === 'win32' ? 'junction' : 'dir');
     const page = createPageMock([]);
     await expect(cmd.func(page, { 'novel-id': '10588915', output: linked, execute: true })).rejects.toThrow(ArgumentError);
     expect(page.goto).not.toHaveBeenCalled();
