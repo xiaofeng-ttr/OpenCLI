@@ -15,6 +15,54 @@ import * as pluginModule from './plugin.js';
 // must use junctions there, matching the production code path.
 const DIR_LINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
 
+// On Windows the deletion of a directory or junction completes asynchronously:
+// removing a path and recreating it at the same location right afterwards can
+// fail with EEXIST/EPERM/EBUSY even though the removal reported success. The
+// helpers below retry briefly so fixtures stay deterministic on Windows.
+const pauseSync = (ms: number): void => {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    // spin: Atomics.wait is not allowed inside worker threads
+  }
+};
+
+const retryWindowsDeleteRace = (operation: () => void): void => {
+  const retriableCodes = new Set(['EEXIST', 'EPERM', 'EBUSY', 'ENOTEMPTY', 'EACCES']);
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      operation();
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === undefined || !retriableCodes.has(code) || attempt === 9) {
+        throw err;
+      }
+      pauseSync(25);
+    }
+  }
+};
+
+const removeFixturePath = (target: string): void => {
+  try { fs.unlinkSync(target); } catch { /* a real directory falls through to rmSync */ }
+  retryWindowsDeleteRace(() => fs.rmSync(target, { recursive: true, force: true }));
+  // Windows may report the removal as done while the name lingers for a
+  // moment; wait until the path is really gone so production code running in
+  // a later test (fs.existsSync checks inside installPlugin and friends) sees
+  // a clean filesystem instead of a delete-pending ghost.
+  retryWindowsDeleteRace(() => {
+    if (fs.existsSync(target)) {
+      throw Object.assign(new Error(`path still present: ${target}`), { code: 'EEXIST' });
+    }
+  });
+};
+
+const createFixtureSymlink = (target: string, linkPath: string): void => {
+  retryWindowsDeleteRace(() => {
+    try { fs.unlinkSync(linkPath); } catch { /* absent link is fine */ }
+    fs.symlinkSync(target, linkPath, DIR_LINK_TYPE);
+  });
+};
+
 const { mockExecFileSync, mockExecSync } = vi.hoisted(() => ({
   mockExecFileSync: vi.fn(),
   mockExecSync: vi.fn(),
@@ -479,9 +527,8 @@ describe('listPlugins', () => {
 
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
     fs.writeFileSync(path.join(localTarget, 'hello.js'), 'cli({ site: "test", name: "hello", access: "read" })');
-    try { fs.unlinkSync(linkPath); } catch {}
-    try { fs.rmSync(linkPath, { recursive: true, force: true }); } catch {}
-    fs.symlinkSync(localTarget, linkPath, DIR_LINK_TYPE);
+    removeFixturePath(linkPath);
+    createFixtureSymlink(localTarget, linkPath);
 
     const lock = _readLockFile();
     lock['__test-list-plugin__'] = {
@@ -495,7 +542,7 @@ describe('listPlugins', () => {
     const found = plugins.find(p => p.name === '__test-list-plugin__');
     expect(found?.source).toBe(`local:${localTarget}`);
 
-    try { fs.unlinkSync(linkPath); } catch {}
+    removeFixturePath(linkPath);
     try { fs.rmSync(localTarget, { recursive: true, force: true }); } catch {}
     delete lock['__test-list-plugin__'];
     _writeLockFile(lock);
@@ -549,7 +596,7 @@ describe('updatePlugin', () => {
 
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
     fs.writeFileSync(path.join(localTarget, 'hello.js'), 'cli({ site: "test", name: "hello", access: "read" })');
-    fs.symlinkSync(localTarget, linkPath, DIR_LINK_TYPE);
+    createFixtureSymlink(localTarget, linkPath);
 
     const lock = _readLockFile();
     lock['__test-local-update__'] = {
@@ -575,7 +622,7 @@ describe('updatePlugin', () => {
     expect(updated?.source).toEqual({ kind: 'local', path: path.resolve(localTarget) });
     expect(updated?.updatedAt).toBeDefined();
 
-    try { fs.unlinkSync(linkPath); } catch {}
+    removeFixturePath(linkPath);
     try { fs.rmSync(localTarget, { recursive: true, force: true }); } catch {}
     const finalLock = _readLockFile();
     delete finalLock['__test-local-update__'];
@@ -825,7 +872,7 @@ describe('isSymlinkSync', () => {
     const target = path.join(tmpDir, 'target');
     const link = path.join(tmpDir, 'link');
     fs.mkdirSync(target);
-    fs.symlinkSync(target, link, DIR_LINK_TYPE);
+    createFixtureSymlink(target, link);
     expect(_isSymlinkSync(link)).toBe(true);
   });
 
@@ -849,7 +896,7 @@ describe('monorepo uninstall with symlink', () => {
     fs.writeFileSync(path.join(subDir, 'cmd.js'), 'cli({ site: "test", name: "cmd", access: "read" })');
 
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    fs.symlinkSync(subDir, pluginDir, DIR_LINK_TYPE);
+    createFixtureSymlink(subDir, pluginDir);
 
     const lock = _readLockFile();
     lock['__test-mono-sub__'] = {
@@ -866,9 +913,8 @@ describe('monorepo uninstall with symlink', () => {
   });
 
   afterEach(() => {
-    try { fs.unlinkSync(pluginDir); } catch {}
-    try { fs.rmSync(pluginDir, { recursive: true, force: true }); } catch {}
-    try { fs.rmSync(monoDir, { recursive: true, force: true }); } catch {}
+    removeFixturePath(pluginDir);
+    removeFixturePath(monoDir);
     const lock = _readLockFile();
     delete lock['__test-mono-sub__'];
     _writeLockFile(lock);
@@ -918,8 +964,7 @@ describe('listPlugins with monorepo metadata', () => {
     fs.writeFileSync(path.join(testSymlinkTarget, 'hello.js'), 'cli({ site: "test", name: "hello", access: "read" })');
 
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    try { fs.unlinkSync(testLink); } catch {}
-    fs.symlinkSync(testSymlinkTarget, testLink, DIR_LINK_TYPE);
+    createFixtureSymlink(testSymlinkTarget, testLink);
 
     const lock = _readLockFile();
     lock['__test-mono-list__'] = {
@@ -936,8 +981,8 @@ describe('listPlugins with monorepo metadata', () => {
   });
 
   afterEach(() => {
-    try { fs.unlinkSync(testLink); } catch {}
-    try { fs.rmSync(testSymlinkTarget, { recursive: true, force: true }); } catch {}
+    removeFixturePath(testLink);
+    removeFixturePath(testSymlinkTarget);
     const lock = _readLockFile();
     delete lock['__test-mono-list__'];
     _writeLockFile(lock);
@@ -964,7 +1009,7 @@ describe('installLocalPlugin', () => {
 
   afterEach(() => {
     const linkPath = path.join(PLUGINS_DIR, pluginName);
-    try { fs.unlinkSync(linkPath); } catch {}
+    removeFixturePath(linkPath);
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
     const lock = _readLockFile();
     delete lock[pluginName];
@@ -1081,10 +1126,9 @@ describe('installPlugin transactional staging', () => {
   });
 
   afterEach(() => {
-    try { fs.unlinkSync(monorepoLink); } catch {}
-    try { fs.rmSync(monorepoLink, { recursive: true, force: true }); } catch {}
-    try { fs.rmSync(monorepoRepoDir, { recursive: true, force: true }); } catch {}
-    try { fs.rmSync(standaloneDir, { recursive: true, force: true }); } catch {}
+    removeFixturePath(monorepoLink);
+    removeFixturePath(monorepoRepoDir);
+    removeFixturePath(standaloneDir);
     const lock = _readLockFile();
     delete lock[standaloneName];
     delete lock.alpha;
@@ -1161,9 +1205,8 @@ describe('installPlugin with existing monorepo', () => {
   });
 
   afterEach(() => {
-    try { fs.unlinkSync(pluginLink); } catch {}
-    try { fs.rmSync(pluginLink, { recursive: true, force: true }); } catch {}
-    try { fs.rmSync(repoDir, { recursive: true, force: true }); } catch {}
+    removeFixturePath(pluginLink);
+    removeFixturePath(repoDir);
     const lock = _readLockFile();
     delete lock[pluginName];
     _writeLockFile(lock);
@@ -1226,10 +1269,9 @@ describe('updatePlugin transactional staging', () => {
   });
 
   afterEach(() => {
-    try { fs.unlinkSync(monorepoLink); } catch {}
-    try { fs.rmSync(monorepoLink, { recursive: true, force: true }); } catch {}
-    try { fs.rmSync(monorepoRepoDir, { recursive: true, force: true }); } catch {}
-    try { fs.rmSync(standaloneDir, { recursive: true, force: true }); } catch {}
+    removeFixturePath(monorepoLink);
+    removeFixturePath(monorepoRepoDir);
+    removeFixturePath(standaloneDir);
     const lock = _readLockFile();
     delete lock[standaloneName];
     delete lock[monorepoPluginName];
@@ -1280,7 +1322,7 @@ describe('updatePlugin transactional staging', () => {
     fs.mkdirSync(subDir, { recursive: true });
     fs.writeFileSync(path.join(subDir, 'old.js'), 'cli({ site: "old", name: "old", access: "read" })');
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    fs.symlinkSync(subDir, monorepoLink, DIR_LINK_TYPE);
+    createFixtureSymlink(subDir, monorepoLink);
 
     const lock = _readLockFile();
     lock[monorepoPluginName] = {
@@ -1333,7 +1375,7 @@ describe('updatePlugin transactional staging', () => {
     fs.mkdirSync(oldSubDir, { recursive: true });
     fs.writeFileSync(path.join(oldSubDir, 'old.js'), 'cli({ site: "old", name: "old", access: "read" })');
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    fs.symlinkSync(oldSubDir, monorepoLink, DIR_LINK_TYPE);
+    createFixtureSymlink(oldSubDir, monorepoLink);
 
     const lock = _readLockFile();
     lock[monorepoPluginName] = {
@@ -1382,7 +1424,7 @@ describe('updatePlugin transactional staging', () => {
     fs.mkdirSync(oldSubDir, { recursive: true });
     fs.writeFileSync(path.join(oldSubDir, 'old.js'), 'cli({ site: "old", name: "old", access: "read" })');
     fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-    fs.symlinkSync(oldSubDir, monorepoLink, DIR_LINK_TYPE);
+    createFixtureSymlink(oldSubDir, monorepoLink);
 
     const lock = _readLockFile();
     lock[monorepoPluginName] = {
