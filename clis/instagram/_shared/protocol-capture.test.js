@@ -1,12 +1,12 @@
 import * as fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildInstallInstagramProtocolCaptureJs, buildReadInstagramProtocolCaptureJs, dumpInstagramProtocolCaptureIfEnabled, instagramPrivateApiFetch, installInstagramProtocolCapture, readInstagramProtocolCapture, } from './protocol-capture.js';
+import { buildInstallInstagramProtocolCaptureJs, buildReadInstagramProtocolCaptureJs, dumpInstagramProtocolCaptureIfEnabled, getTraceOutputPath, instagramPrivateApiFetch, installInstagramProtocolCapture, readInstagramProtocolCapture, } from './protocol-capture.js';
 describe('instagram protocol capture helpers', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         delete process.env.OPENCLI_INSTAGRAM_CAPTURE;
         try {
-            fs.rmSync('/tmp/instagram_post_protocol_trace.json', { force: true });
+            fs.rmSync(getTraceOutputPath(), { force: true });
         }
         catch { }
     });
@@ -53,7 +53,7 @@ describe('instagram protocol capture helpers', () => {
             errors: [],
         });
     });
-    it('dumps protocol traces to /tmp only when capture env is enabled', async () => {
+    it('dumps protocol traces to the temp dir only when capture env is enabled', async () => {
         process.env.OPENCLI_INSTAGRAM_CAPTURE = '1';
         const page = {
             evaluate: vi.fn().mockResolvedValue({
@@ -62,7 +62,7 @@ describe('instagram protocol capture helpers', () => {
             }),
         };
         await dumpInstagramProtocolCaptureIfEnabled(page);
-        const raw = fs.readFileSync('/tmp/instagram_post_protocol_trace.json', 'utf8');
+        const raw = fs.readFileSync(getTraceOutputPath(), 'utf8');
         expect(raw).toContain('rupload_igphoto');
     });
     it('does not dump protocol traces when capture env is disabled', async () => {
@@ -71,7 +71,7 @@ describe('instagram protocol capture helpers', () => {
         };
         await dumpInstagramProtocolCaptureIfEnabled(page);
         expect(page.evaluate).not.toHaveBeenCalled();
-        expect(fs.existsSync('/tmp/instagram_post_protocol_trace.json')).toBe(false);
+        expect(fs.existsSync(getTraceOutputPath())).toBe(false);
     });
 });
 describe('instagram private api fetch', () => {

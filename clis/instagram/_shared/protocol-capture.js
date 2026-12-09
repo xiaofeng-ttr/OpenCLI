@@ -1,8 +1,15 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { resolveInstagramRuntimeInfo } from './runtime-info.js';
 const DEFAULT_CAPTURE_VAR = '__opencli_ig_protocol_capture';
 const DEFAULT_CAPTURE_ERRORS_VAR = '__opencli_ig_protocol_capture_errors';
-const TRACE_OUTPUT_PATH = '/tmp/instagram_post_protocol_trace.json';
+// Use the platform temp directory so the trace lands in a writable location on
+// Windows too; a hardcoded '/tmp' resolves to the drive root there.
+export function getTraceOutputPath() {
+    return path.join(os.tmpdir(), 'instagram_post_protocol_trace.json');
+}
+const TRACE_OUTPUT_PATH = getTraceOutputPath();
 const INSTAGRAM_PROTOCOL_CAPTURE_PATTERN = [
     '/rupload_igphoto/',
     '/rupload_igvideo/',
