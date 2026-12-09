@@ -11,6 +11,10 @@ export default defineConfig({
           name: 'unit',
           include: ['src/**/*.test.ts'],
           exclude: ['clis/**/*.test.{ts,js}'],
+          // vitest 4 does NOT inherit root-level test options into projects:
+          // setupFiles must be repeated here, or the isolation never runs and
+          // every suite operates on the developer's real ~/.opencli.
+          setupFiles: ['tests/setup/isolate-home.ts'],
           sequence: { groupOrder: 0 },
         },
       },
@@ -18,6 +22,7 @@ export default defineConfig({
         test: {
           name: 'extension',
           include: ['extension/src/**/*.test.ts'],
+          setupFiles: ['tests/setup/isolate-home.ts'],
           sequence: { groupOrder: 0 },
         },
       },
@@ -25,6 +30,7 @@ export default defineConfig({
         test: {
           name: 'adapter',
           include: ['clis/**/*.test.{ts,js}'],
+          setupFiles: ['tests/setup/isolate-home.ts'],
           sequence: { groupOrder: 1 },
         },
       },
@@ -33,6 +39,7 @@ export default defineConfig({
           name: 'e2e-fixed-port',
           include: ['tests/e2e/browser-tabs.test.ts', 'tests/e2e/daemon-transport.test.ts'],
           fileParallelism: false,
+          setupFiles: ['tests/setup/isolate-home.ts'],
           sequence: { groupOrder: 2 },
         },
       },
@@ -50,6 +57,7 @@ export default defineConfig({
             ...(includeExtendedE2e ? ['tests/e2e/browser-public.test.ts', 'tests/e2e/douban.test.ts', 'tests/e2e/plugin-management.test.ts', 'tests/e2e/article-download-pipeline.test.ts'] : []),
           ],
           maxWorkers: 2,
+          setupFiles: ['tests/setup/isolate-home.ts'],
           sequence: { groupOrder: 3 },
         },
       },
@@ -57,6 +65,7 @@ export default defineConfig({
         test: {
           name: 'smoke',
           include: ['tests/smoke/**/*.test.ts'],
+          setupFiles: ['tests/setup/isolate-home.ts'],
           sequence: { groupOrder: 4 },
         },
       },
