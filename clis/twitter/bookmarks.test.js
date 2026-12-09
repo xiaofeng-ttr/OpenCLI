@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { getRegistry } from '@jackwener/opencli/registry';
 import { __test__ } from './bookmarks.js';
@@ -259,8 +261,8 @@ function bookmarksPayload(withBottomCursor = false) {
 describe('twitter bookmarks command', () => {
     it('keeps resume state and reports complete=false when --max-pages stops early', async () => {
         const command = getRegistry().get('twitter/bookmarks');
-        const resumeFile = `/tmp/opencli-bookmarks-resume-${process.pid}-${Date.now()}.json`;
-        const outputFile = `/tmp/opencli-bookmarks-out-${process.pid}-${Date.now()}.jsonl`;
+        const resumeFile = path.join(os.tmpdir(), `opencli-bookmarks-resume-${process.pid}-${Date.now()}.json`);
+        const outputFile = path.join(os.tmpdir(), `opencli-bookmarks-out-${process.pid}-${Date.now()}.jsonl`);
         const page = {
             getCookies: vi.fn(async () => [{ name: 'ct0', value: 'token' }]),
             evaluate: vi.fn(async (script) => {
@@ -307,8 +309,8 @@ describe('twitter bookmarks command', () => {
 
     it('removes resume file only after the bookmarks timeline is exhausted', async () => {
         const command = getRegistry().get('twitter/bookmarks');
-        const resumeFile = `/tmp/opencli-bookmarks-resume-done-${process.pid}-${Date.now()}.json`;
-        const outputFile = `/tmp/opencli-bookmarks-out-done-${process.pid}-${Date.now()}.jsonl`;
+        const resumeFile = path.join(os.tmpdir(), `opencli-bookmarks-resume-done-${process.pid}-${Date.now()}.json`);
+        const outputFile = path.join(os.tmpdir(), `opencli-bookmarks-out-done-${process.pid}-${Date.now()}.jsonl`);
         const page = {
             getCookies: vi.fn(async () => [{ name: 'ct0', value: 'token' }]),
             evaluate: vi.fn(async (script) => {
@@ -346,8 +348,8 @@ describe('twitter bookmarks command', () => {
 
     it('treats empty bookmarks page with repeated cursor as timeline exhaustion', async () => {
         const command = getRegistry().get('twitter/bookmarks');
-        const resumeFile = `/tmp/opencli-bookmarks-resume-rep-${process.pid}-${Date.now()}.json`;
-        const outputFile = `/tmp/opencli-bookmarks-out-rep-${process.pid}-${Date.now()}.jsonl`;
+        const resumeFile = path.join(os.tmpdir(), `opencli-bookmarks-resume-rep-${process.pid}-${Date.now()}.json`);
+        const outputFile = path.join(os.tmpdir(), `opencli-bookmarks-out-rep-${process.pid}-${Date.now()}.jsonl`);
         fs.writeFileSync(resumeFile, JSON.stringify({
             cursor: 'END_CURSOR',
             count: 5,
@@ -430,14 +432,14 @@ describe('twitter bookmarks archive safety', () => {
     it('rejects --resume-file without --all before touching the browser', async () => {
         const command = getRegistry().get('twitter/bookmarks');
         const page = { getCookies: vi.fn(), evaluate: vi.fn() };
-        await expect(command.func(page, { 'resume-file': '/tmp/resume.json' }))
+        await expect(command.func(page, { 'resume-file': path.join(os.tmpdir(), 'resume.json') }))
             .rejects.toThrow(/--resume-file requires --all/);
         expect(page.getCookies).not.toHaveBeenCalled();
     });
 
     it('refuses to overwrite an existing output file without matching resume state', async () => {
         const command = getRegistry().get('twitter/bookmarks');
-        const outputFile = `/tmp/opencli-bookmarks-existing-${process.pid}-${Date.now()}.jsonl`;
+        const outputFile = path.join(os.tmpdir(), `opencli-bookmarks-existing-${process.pid}-${Date.now()}.jsonl`);
         const resumeFile = `${outputFile}.resume.json`;
         fs.writeFileSync(outputFile, 'user-owned\n');
         try {
@@ -455,7 +457,7 @@ describe('twitter bookmarks archive safety', () => {
     });
 
     it('rejects cross-source and cross-output resume state', () => {
-        const resumeFile = `/tmp/opencli-bookmarks-mismatch-${process.pid}-${Date.now()}.json`;
+        const resumeFile = path.join(os.tmpdir(), `opencli-bookmarks-mismatch-${process.pid}-${Date.now()}.json`);
         try {
             fs.writeFileSync(resumeFile, JSON.stringify({
                 cursor: 'NEXT',
@@ -474,11 +476,11 @@ describe('twitter bookmarks archive safety', () => {
                 count: 0,
                 complete: false,
                 source: 'bookmarks',
-                outputFile: '/tmp/other.jsonl',
+                outputFile: path.join(os.tmpdir(), 'other.jsonl'),
             }));
             expect(() => __test__.readResumeFile(resumeFile, {
                 source: 'bookmarks',
-                outputFile: '/tmp/wanted.jsonl',
+                outputFile: path.join(os.tmpdir(), 'wanted.jsonl'),
             })).toThrow(/output mismatch/);
         }
         finally {
@@ -488,7 +490,7 @@ describe('twitter bookmarks archive safety', () => {
 
     it('rejects output files whose JSONL record count differs from resume state', async () => {
         const command = getRegistry().get('twitter/bookmarks');
-        const outputFile = `/tmp/opencli-bookmarks-count-mismatch-${process.pid}-${Date.now()}.jsonl`;
+        const outputFile = path.join(os.tmpdir(), `opencli-bookmarks-count-mismatch-${process.pid}-${Date.now()}.jsonl`);
         const resumeFile = `${outputFile}.resume.json`;
         fs.writeFileSync(outputFile, '{"id":"1"}\n{"id":"2"}\n');
         fs.writeFileSync(resumeFile, JSON.stringify({
@@ -513,7 +515,7 @@ describe('twitter bookmarks archive safety', () => {
 
     it('throws for an incomplete in-memory --all run while retaining resume state', async () => {
         const command = getRegistry().get('twitter/bookmarks');
-        const resumeFile = `/tmp/opencli-bookmarks-memory-${process.pid}-${Date.now()}.json`;
+        const resumeFile = path.join(os.tmpdir(), `opencli-bookmarks-memory-${process.pid}-${Date.now()}.json`);
         try {
             await expect(command.func(pageFor(bookmarksPayload(true)), {
                 all: true,

@@ -109,6 +109,9 @@ describe('production node network routing', () => {
   });
 
   it('prefers lowercase variables and refreshes dispatchers when the environment changes', async () => {
+    // Windows env vars are case-insensitive, so https_proxy/HTTPS_PROXY collide and
+    // lowercase-vs-uppercase precedence cannot be exercised there.
+    if (process.platform === 'win32') return;
     await probe('https://api.opencli.test', { https_proxy: second, HTTPS_PROXY: first }, 'second');
     await probe('https://api.opencli.test', { https_proxy: first, HTTPS_PROXY: second }, 'first');
     await probe('https://api.opencli.test', { HTTPS_PROXY: first, no_proxy: 'api.opencli.test', NO_PROXY: 'other.opencli.test' }, 'direct');

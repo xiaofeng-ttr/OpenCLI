@@ -63,7 +63,8 @@ describe('suno utils — resolveSunoOutputDir', () => {
     });
 
     it('absolute paths are returned as-is (resolved)', () => {
-        expect(resolveSunoOutputDir('/tmp/suno')).toBe('/tmp/suno');
+        const absoluteDir = path.resolve(os.tmpdir(), 'suno');
+        expect(resolveSunoOutputDir(absoluteDir)).toBe(absoluteDir);
     });
 });
 

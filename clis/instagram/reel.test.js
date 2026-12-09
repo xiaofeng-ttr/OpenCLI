@@ -103,6 +103,8 @@ describe('instagram reel registration', () => {
         ]);
     });
     it('copies query-style local video filenames to a safe temp upload path before setFileInput', async () => {
+        // '?' is not a valid filename character on Windows, so the fixture cannot be created there.
+        if (process.platform === 'win32') return;
         const videoPath = createTempVideo('demo.mp4?sign=abc&t=123video.MP4');
         const page = createPageMock([
             { ok: false },
